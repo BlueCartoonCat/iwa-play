@@ -659,62 +659,6 @@ async function fail(err, myGeneration) {
   showSetup(messageFor(err));
 }
 
-async function applySettings(c) {
-  if (busy || !started || !tcpReceiver) return;
-  busy = true;
-  $("connectButton").disabled = true;
-  $("connectButton").textContent = "Apply";
-  const token = generation,
-    oldConfig = tcpReceiver.config,
-    oldRecords = records;
-  try {
-    cancelTimers();
-    started = false;
-    probing = false;
-    await goodbye();
-    tcpReceiver.config = c;
-    records = createRecords(c);
-    setName(c.name);
-    probing = true;
-    const probe = buildProbePacket(records);
-    await wait(Math.floor(Math.random() * 250));
-    for (let i = 0; i < 3; i++) {
-      if (token !== generation) throw Error("Settings apply cancelled");
-      await transmit(probe);
-      await wait(250);
-    }
-    await wait(250);
-    if (token !== generation) throw Error("Settings apply cancelled");
-    probing = false;
-    started = true;
-    saveConfig(c);
-    await advertise(token);
-    schedule(() => {
-      void advertise(token).catch(() => {});
-    }, 1000);
-    showState("Ready for AirPlay", "ready", "");
-    hideSetup();
-  } catch (error) {
-    if (token === generation) {
-      probing = false;
-      tcpReceiver.config = oldConfig;
-      records = oldRecords;
-      setName(oldConfig.name);
-      started = true;
-      await advertise(token).catch(() => {});
-      schedule(() => {
-        void advertise(token).catch(() => {});
-      }, 1000);
-      showError(messageFor(error));
-      selectModalTab("settings");
-    }
-  } finally {
-    busy = false;
-    $("connectButton").disabled = false;
-    $("connectButton").textContent = "Apply";
-  }
-}
-
 // Start TCP before advertising: discovery must never announce a dead endpoint.
 async function start() {
   if (busy) return;
@@ -752,11 +696,9 @@ async function start() {
     showError(e.message);
     return;
   }
-  if (started && tcpReceiver) {
-    await applySettings(c);
-    return;
-  }
   busy = true;
+  $("connectButton").disabled = true;
+  if (started || tcpReceiver || socket) await stop();
   logs.add(
     "info",
     "network",
